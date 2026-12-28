@@ -262,7 +262,7 @@ Open a GitHub issue with the Pi model, Raspberry Pi OS version and architecture,
 
 ## Tests
 
-Run `python3 -B -m unittest discover -s tests -v` from the repository directory. These tests do not require Raspberry Pi hardware; hardware-specific features still need testing on a device.
+Run `python3 -B -m unittest discover -s tests -v` from the repository directory. These tests do not require Raspberry Pi hardware; hardware-specific features still need testing on a device. The 3.0 overview HTTP regression test simulates missing sensors, unavailable local services, and saved history to check null handling, history limits, and private-field redaction.
 
 ## License
 

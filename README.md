@@ -266,7 +266,7 @@ systemctl --user stop pi-workbench.service
 
 ## 测试
 
-在仓库目录运行 `python3 -B -m unittest discover -s tests -v`。这些测试无需树莓派硬件；硬件相关功能仍需要实机验证。
+在仓库目录运行 `python3 -B -m unittest discover -s tests -v`。这些测试无需树莓派硬件；硬件相关功能仍需要实机验证。3.0 概览 HTTP 回归测试使用模拟的缺失传感器、不可用本地服务和历史数据，检查空值兼容性、历史记录上限以及隐私字段过滤。
 
 ## 反馈与贡献
 

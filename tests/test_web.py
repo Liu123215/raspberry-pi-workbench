@@ -87,8 +87,12 @@ class WorkbenchHTTPTests(unittest.TestCase):
     def test_v3_overview_auth_and_schema(self):
         status, _, _ = self.request('GET', '/api/v3/overview')
         self.assertEqual(status, 401)
-        status, _, body = self.request('GET', '/api/v3/overview',
-                                      headers=self.authenticated_headers())
+        # The schema should not require local model/camera services or Pi utilities.
+        with patch.object(self.backend, '_v3_port_state', return_value='unknown'), \
+             patch.object(self.backend, '_v3_throttle', return_value=None), \
+             patch.object(self.backend, '_v3_gemma_state', return_value='unknown'):
+            status, _, body = self.request('GET', '/api/v3/overview',
+                                          headers=self.authenticated_headers())
         self.assertEqual(status, 200)
         report = json.loads(body)
         self.assertEqual(report['version'], '3.0')
@@ -106,6 +110,43 @@ class WorkbenchHTTPTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b'v3-dashboard', page)
         self.assertIn(b'Version 3.0', page)
+
+    def test_v3_overview_missing_sensors_and_history_redaction(self):
+        # Simulate a non-Pi host with no sensors and a saved history containing
+        # private/legacy fields; the HTTP response must stay usable and redacted.
+        samples = [
+            {'time': i, 'temperature': 50, 'memory_percent': 20,
+             'disk_free_bytes': 1024, 'hostname': 'private-test-host',
+             'ip_addresses': ['private-test-address'], 'token': 'private-test-token'}
+            for i in range(1441)
+        ]
+        samples.append('malformed sample')
+        with patch.object(self.backend, '_v3_read', return_value=''), \
+             patch.object(self.backend, '_v3_cpu_usage', return_value={}), \
+             patch.object(self.backend, '_v3_port_state', return_value='unknown'), \
+             patch.object(self.backend, '_v3_throttle', return_value=None), \
+             patch.object(self.backend, '_v3_gemma_state', return_value='unknown'), \
+             patch.object(self.backend.extras_v2, 'get_history', return_value={'samples': samples}):
+            status, headers, body = self.request(
+                'GET', '/api/v3/overview', headers=self.authenticated_headers())
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        report = json.loads(body)
+        self.assertIsNone(report['device']['model'])
+        self.assertEqual(report['cpu'], {'percent': None, 'cores': [],
+                                        'frequency_mhz': None, 'temperature_c': None})
+        self.assertTrue(all(value is None for value in report['memory'].values()))
+        self.assertIsNone(report['power'])
+        self.assertEqual(report['gemma_service'], 'unknown')
+        self.assertTrue(all(service['state'] == 'unknown' for service in report['services']))
+        # History is limited to the last 1440 input entries; malformed entries
+        # are dropped, and only the four documented metrics survive.
+        self.assertEqual(len(report['history']), 1439)
+        self.assertEqual(report['history'][0]['time'], 2)
+        self.assertEqual(report['history'][-1]['time'], 1440)
+        self.assertEqual(set(report['history'][0]),
+                         {'time', 'temperature', 'memory_percent', 'disk_free_bytes'})
+        self.assertNotIn(b'private-test-', body)
 
     def test_v3_cpu_delta_excludes_guest_ticks(self):
         before = self.backend._v3_cpu_snapshot('cpu 1 2 3 40 4 1 1 1 99 99')

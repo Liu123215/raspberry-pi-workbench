@@ -402,11 +402,147 @@ def diagnostics():
     return {'processes': processes, 'services': services}
 
 
+# V3: diagnostics are read-only and deliberately omit private host identifiers.
+V3_LOCK = threading.Lock()
+V3_CPU_LAST = {}
+V3_CPU_RESULT = {}
+V3_CPU_TIME = 0.0
+V3_PORTS = (('pilens', 8766), ('llamacpp', 8080), ('ollama', 11434), ('ccd', 8091))
+
+
+def _v3_read(path):
+    try:
+        return Path(path).read_text(encoding='utf-8').strip()
+    except (OSError, UnicodeError):
+        return ''
+
+
+def _v3_cpu_snapshot(raw):
+    result = {}
+    for line in raw.splitlines():
+        fields = line.split()
+        if len(fields) < 5 or not re.fullmatch(r'cpu(?:[0-9]+)?', fields[0]):
+            continue
+        try:
+            # guest and guest_nice are already included in user/nice.
+            ticks = [int(x) for x in fields[1:9]]
+            result[fields[0]] = (sum(ticks), ticks[3] + (ticks[4] if len(ticks) > 4 else 0))
+        except ValueError:
+            continue
+    return result
+
+
+def _v3_cpu_delta(before, after):
+    result = {}
+    for name, (total, idle) in after.items():
+        old = before.get(name)
+        if old is None:
+            result[name] = None
+            continue
+        elapsed, resting = total - old[0], idle - old[1]
+        result[name] = round(100 * (elapsed - resting) / elapsed, 1) if elapsed > 0 and 0 <= resting <= elapsed else None
+    return result
+
+
+def _v3_cpu_usage():
+    global V3_CPU_LAST, V3_CPU_RESULT, V3_CPU_TIME
+    with V3_LOCK:
+        now = time.monotonic()
+        if now - V3_CPU_TIME >= 1 or not V3_CPU_LAST:
+            current = _v3_cpu_snapshot(_v3_read('/proc/stat'))
+            V3_CPU_RESULT = _v3_cpu_delta(V3_CPU_LAST, current)
+            V3_CPU_LAST = current
+            V3_CPU_TIME = now
+        return dict(V3_CPU_RESULT)
+
+
+def _v3_memory():
+    result = {}
+    for line in _v3_read('/proc/meminfo').splitlines():
+        match = re.fullmatch(r'(MemTotal|MemAvailable|SwapTotal|SwapFree):\s+(\d+) kB', line)
+        if match:
+            result[match[1]] = int(match[2]) * 1024
+    return result
+
+
+def _v3_port_state(port):
+    # Only fixed, local services; do not issue HTTP requests or start the camera.
+    try:
+        with socket.create_connection(('127.0.0.1', port), timeout=.25):
+            return 'listening'
+    except ConnectionRefusedError:
+        return 'not_listening'
+    except OSError:
+        return 'unknown'
+
+
+def _v3_throttle():
+    try:
+        reply = subprocess.run(['vcgencmd', 'get_throttled'], capture_output=True,
+                               text=True, timeout=1, check=True).stdout.strip()
+        if not re.fullmatch(r'throttled=0x[0-9a-fA-F]+', reply):
+            return None
+        flags = int(reply.split('=')[1], 16)
+        return {'value': hex(flags), 'undervoltage': bool(flags & 1),
+                'frequency_capped': bool(flags & 2), 'throttled': bool(flags & 4),
+                'soft_temperature_limit': bool(flags & 8),
+                'historical': bool(flags & 0xf0000)}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def v3_overview():
+    import platform
+    memory = _v3_memory()
+    usage = _v3_cpu_usage()
+    release = {}
+    try:
+        release = platform.freedesktop_os_release()
+    except (OSError, AttributeError):
+        pass
+    model = _v3_read('/proc/device-tree/model').strip('\x00') or None
+    temp = _v3_read('/sys/class/thermal/thermal_zone0/temp')
+    freq = _v3_read('/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq')
+    try:
+        temperature = round(int(temp) / 1000, 1)
+    except ValueError:
+        temperature = None
+    try:
+        frequency = round(int(freq) / 1000)
+    except ValueError:
+        frequency = None
+    try:
+        disk = shutil.disk_usage(Path.home())
+        storage = {'total_bytes': disk.total, 'free_bytes': disk.free}
+        if hasattr(os, 'statvfs'):
+            fs = os.statvfs(Path.home())
+            storage.update(inodes_total=fs.f_files, inodes_free=fs.f_favail)
+    except OSError:
+        storage = {}
+    history = extras_v2.get_history()
+    samples = []
+    for item in history.get('samples', [])[-1440:] if isinstance(history, dict) else []:
+        if not isinstance(item, dict):
+            continue
+        samples.append({k: item.get(k) for k in ('time', 'temperature', 'memory_percent', 'disk_free_bytes')})
+    return {'version': '3.0', 'timestamp': int(time.time()),
+            'device': {'model': model, 'os': release.get('PRETTY_NAME'),
+                       'architecture': platform.machine(), 'python': platform.python_version()},
+            'cpu': {'percent': usage.get('cpu'),
+                    'cores': [{'id': name, 'percent': value} for name, value in usage.items() if name != 'cpu'],
+                    'frequency_mhz': frequency, 'temperature_c': temperature},
+            'memory': {'total_bytes': memory.get('MemTotal'), 'available_bytes': memory.get('MemAvailable'),
+                       'swap_total_bytes': memory.get('SwapTotal'), 'swap_free_bytes': memory.get('SwapFree')},
+            'storage': storage, 'power': _v3_throttle(),
+            'services': [{'id': name, 'port': port, 'state': _v3_port_state(port)} for name, port in V3_PORTS],
+            'history': samples}
+
+
 LOGIN = r'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>个人工作台 · 登录</title><style>body{margin:0;font:16px/1.6 system-ui,sans-serif;background:#151a17;color:#eef2ea;display:grid;place-items:center;min-height:100vh}main{background:#202822;border:1px solid #364139;padding:32px;border-radius:16px;width:min(380px,calc(100vw - 64px));box-shadow:0 12px 40px #263e2c15}h1{font-size:24px}p{color:#a3b1a4}input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #4c5d50;background:#151e18;color:#eef2ea;border-radius:8px;font:inherit}button{margin-top:15px;background:#b5d2b6;color:#19281e;border:0;border-radius:8px;padding:12px 20px;font:inherit;cursor:pointer}#language{float:right;background:#2e3b31;color:#eef2ea;margin:0;font-size:14px;padding:8px 12px}</style><main><button id="language" type="button" aria-label="Switch language">English</button><h1 id="heading">树莓派个人工作台</h1><p id="description">请输入工作台访问码。</p><form method="get" action="/"><input id="access" name="token" aria-label="访问码" placeholder="访问码" required autocomplete="off"><button id="submit" type="submit">进入工作台</button></form></main><script>(()=>{let lang='zh';try{lang=localStorage.getItem('pi-workbench-language')||'zh'}catch{}const paint=()=>{const en=lang==='en';document.documentElement.lang=en?'en':'zh-CN';document.title=en?'Pi Workbench · Sign in':'个人工作台 · 登录';document.getElementById('heading').textContent=en?'Raspberry Pi Workbench':'树莓派个人工作台';document.getElementById('description').textContent=en?'Enter your workbench access code.':'请输入工作台访问码。';const input=document.getElementById('access');input.placeholder=en?'Access code':'访问码';input.setAttribute('aria-label',input.placeholder);document.getElementById('submit').textContent=en?'Open workbench':'进入工作台';document.getElementById('language').textContent=en?'中文':'English'};document.getElementById('language').addEventListener('click',()=>{lang=lang==='en'?'zh':'en';try{localStorage.setItem('pi-workbench-language',lang)}catch{}paint()});paint()})();</script></html>'''.encode('utf-8')
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'PiWorkbench/2.0'
+    server_version = 'PiWorkbench/3.0'
 
     def log_message(self, fmt, *args):
         # Never log the access token in the query string.
@@ -465,6 +601,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == '/api/status':
             self.send_json(200, status())
+        elif parsed.path == '/api/v3/overview':
+            self.send_json(200, v3_overview())
         elif parsed.path == '/api/files':
             try:
                 q = parse_qs(parsed.query)

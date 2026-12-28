@@ -2,6 +2,20 @@
 
 [中文说明](README.md) · English
 
+## 3.0 Live system console
+
+Version 3.0 adds a read-only monitoring console and project launcher on top of 2.0, with no new Python dependencies:
+
+- Total and per-core CPU usage measured from Linux CPU-time deltas, current CPU0 frequency, temperature and Raspberry Pi power/throttling flags.
+- RAM, swap, home-filesystem free space and free inodes. Unsupported metrics are unavailable, not fabricated.
+- One-, six- and 24-hour temperature and memory charts from existing real minute samples; missing data is not interpolated.
+- Fixed loopback listener status for PiLens, llama.cpp, Ollama and CCD Camera, plus the PiLens browser link.
+- Bilingual, responsive layout, section navigation and redacted JSON diagnostics export. The export excludes file contents, access tokens, user/host names and IP/MAC addresses; review before sharing.
+
+Workbench remains bound to 127.0.0.1:8092 and authenticated. Use an SSH tunnel; forward 8766 separately if opening PiLens (opening its page activates the camera). PiLens is independently installed and run. Listening ports are not proof that camera, model or service functions are healthy.
+
+The 3.0 additions remain compatible with the previous updater's file list. Existing 2.0 features and configuration are retained. Verify the new service before removing unused temporary installer copies.
+
 ## Preview
 
 These screenshots show the version 1.0 interface with simulated device data; the version 2.0 interface may differ.

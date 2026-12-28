@@ -84,5 +84,35 @@ class WorkbenchHTTPTests(unittest.TestCase):
         self.assertEqual(status, 404)
 
 
+    def test_v3_overview_auth_and_schema(self):
+        status, _, _ = self.request('GET', '/api/v3/overview')
+        self.assertEqual(status, 401)
+        status, _, body = self.request('GET', '/api/v3/overview',
+                                      headers=self.authenticated_headers())
+        self.assertEqual(status, 200)
+        report = json.loads(body)
+        self.assertEqual(report['version'], '3.0')
+        self.assertEqual([s['port'] for s in report['services']], [8766, 8080, 11434, 8091])
+        self.assertNotIn('hostname', report['device'])
+        self.assertNotIn('ip_addresses', report)
+        self.assertNotIn('access-token', body.decode())
+        self.assertIn('history', report)
+        self.assertEqual(self.request('GET', '/api/v3/overview',
+                        headers={**self.authenticated_headers(), 'Host': 'not-local.example'})[0], 403)
+        self.assertEqual(self.request('POST', '/api/v3/overview', '{}',
+                        self.authenticated_headers())[0], 404)
+        status, _, page = self.request('GET', '/', headers=self.authenticated_headers())
+        self.assertEqual(status, 200)
+        self.assertIn(b'v3-dashboard', page)
+        self.assertIn(b'Version 3.0', page)
+
+    def test_v3_cpu_delta_excludes_guest_ticks(self):
+        before = self.backend._v3_cpu_snapshot('cpu 1 2 3 40 4 1 1 1 99 99')
+        after = self.backend._v3_cpu_snapshot('cpu 2 2 4 43 4 1 1 1 100 100')
+        self.assertEqual(self.backend._v3_cpu_delta(before, after)['cpu'], 40.0)
+        self.assertIsNone(self.backend._v3_cpu_delta({}, after)['cpu'])
+        self.assertIsNone(self.backend._v3_cpu_delta(after, before)['cpu'])
+
+
 if __name__ == '__main__':
     unittest.main()

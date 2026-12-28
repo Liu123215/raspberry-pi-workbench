@@ -491,6 +491,15 @@ def _v3_throttle():
         return None
 
 
+def _v3_gemma_state():
+    try:
+        result = subprocess.run(['systemctl', '--user', 'is-active', 'pilens-gemma.service'],
+                                capture_output=True, text=True, timeout=1).stdout.strip()
+        return result if result in ('active', 'inactive', 'failed', 'activating', 'deactivating') else 'unknown'
+    except (OSError, subprocess.SubprocessError):
+        return 'unknown'
+
+
 def v3_overview():
     import platform
     memory = _v3_memory()
@@ -535,7 +544,7 @@ def v3_overview():
                        'swap_total_bytes': memory.get('SwapTotal'), 'swap_free_bytes': memory.get('SwapFree')},
             'storage': storage, 'power': _v3_throttle(),
             'services': [{'id': name, 'port': port, 'state': _v3_port_state(port)} for name, port in V3_PORTS],
-            'history': samples}
+            'gemma_service': _v3_gemma_state(), 'history': samples}
 
 
 LOGIN = r'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>个人工作台 · 登录</title><style>body{margin:0;font:16px/1.6 system-ui,sans-serif;background:#151a17;color:#eef2ea;display:grid;place-items:center;min-height:100vh}main{background:#202822;border:1px solid #364139;padding:32px;border-radius:16px;width:min(380px,calc(100vw - 64px));box-shadow:0 12px 40px #263e2c15}h1{font-size:24px}p{color:#a3b1a4}input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #4c5d50;background:#151e18;color:#eef2ea;border-radius:8px;font:inherit}button{margin-top:15px;background:#b5d2b6;color:#19281e;border:0;border-radius:8px;padding:12px 20px;font:inherit;cursor:pointer}#language{float:right;background:#2e3b31;color:#eef2ea;margin:0;font-size:14px;padding:8px 12px}</style><main><button id="language" type="button" aria-label="Switch language">English</button><h1 id="heading">树莓派个人工作台</h1><p id="description">请输入工作台访问码。</p><form method="get" action="/"><input id="access" name="token" aria-label="访问码" placeholder="访问码" required autocomplete="off"><button id="submit" type="submit">进入工作台</button></form></main><script>(()=>{let lang='zh';try{lang=localStorage.getItem('pi-workbench-language')||'zh'}catch{}const paint=()=>{const en=lang==='en';document.documentElement.lang=en?'en':'zh-CN';document.title=en?'Pi Workbench · Sign in':'个人工作台 · 登录';document.getElementById('heading').textContent=en?'Raspberry Pi Workbench':'树莓派个人工作台';document.getElementById('description').textContent=en?'Enter your workbench access code.':'请输入工作台访问码。';const input=document.getElementById('access');input.placeholder=en?'Access code':'访问码';input.setAttribute('aria-label',input.placeholder);document.getElementById('submit').textContent=en?'Open workbench':'进入工作台';document.getElementById('language').textContent=en?'中文':'English'};document.getElementById('language').addEventListener('click',()=>{lang=lang==='en'?'zh':'en';try{localStorage.setItem('pi-workbench-language',lang)}catch{}paint()});paint()})();</script></html>'''.encode('utf-8')

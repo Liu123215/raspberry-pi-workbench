@@ -274,6 +274,10 @@ function paint(){
   body.textContent=s.port+' · '+(s.state==='listening'?t('监听中','Listening'):s.state==='not_listening'?t('未监听','Not listening'):t('未知','Unknown'));
   row.append(header,body);svc.append(row);
  }
+ const gemma=document.createElement('div'),gTitle=document.createElement('strong'),gState=document.createElement('span');
+ gTitle.textContent='Gemma / PiLens';
+ gState.textContent=({active:t('用户服务运行中','User service active'),inactive:t('未运行','Inactive'),failed:t('服务失败','Failed'),activating:t('启动中','Activating'),deactivating:t('停止中','Deactivating')})[report.gemma_service]||t('未知','Unknown');
+ gemma.append(gTitle,gState);svc.append(gemma);
  set('state',lastOK?t('实时更新','Live'):t('旧数据 · 连接中断','Stale · disconnected'));
  e('v3-state').className='tag '+(lastOK?'good':'bad');
  e('v3-export').disabled=!lastOK;

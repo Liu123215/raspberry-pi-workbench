@@ -97,6 +97,7 @@ class WorkbenchHTTPTests(unittest.TestCase):
         self.assertNotIn('ip_addresses', report)
         self.assertNotIn('access-token', body.decode())
         self.assertIn('history', report)
+        self.assertIn(report['gemma_service'], ('active', 'inactive', 'failed', 'activating', 'deactivating', 'unknown'))
         self.assertEqual(self.request('GET', '/api/v3/overview',
                         headers={**self.authenticated_headers(), 'Host': 'not-local.example'})[0], 403)
         self.assertEqual(self.request('POST', '/api/v3/overview', '{}',

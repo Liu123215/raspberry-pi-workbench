@@ -270,7 +270,7 @@ function paint(){
  const svc=e('v3-services');svc.replaceChildren();
  for(const s of report.services){
   const row=document.createElement('div'),header=document.createElement('strong'),body=document.createElement('span');
-  header.textContent=({pilens:'PiLens',llamacpp:'llama.cpp',ollama:'Ollama',ccd:'CCD Camera'})[s.id]||s.id;
+  header.textContent=({pilens:'PiLens',llamacpp:t('本地模型 API','Local model API'),ollama:'Ollama',ccd:'CCD Camera'})[s.id]||s.id;
   body.textContent=s.port+' · '+(s.state==='listening'?t('监听中','Listening'):s.state==='not_listening'?t('未监听','Not listening'):t('未知','Unknown'));
   row.append(header,body);svc.append(row);
  }

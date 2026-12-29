@@ -280,7 +280,7 @@ systemctl --user stop pi-workbench.service
 
 ## 测试
 
-在仓库目录运行 `python3 -B -m unittest discover -s tests -v`。这些测试无需树莓派硬件；硬件相关功能仍需要实机验证。
+在仓库目录运行 `python3 -B -m unittest discover -s tests -v`。这些测试无需树莓派硬件；硬件相关功能仍需要实机验证。管理接口与更新保护测试会将应用状态和文件目录限定在各自的临时主目录中，不使用真实用户的应用配置。
 
 ## 反馈与贡献
 

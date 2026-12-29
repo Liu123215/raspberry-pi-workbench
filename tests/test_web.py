@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from isolated_app import isolated_app
 
 
 class WorkbenchHTTPTests(unittest.TestCase):
@@ -15,8 +15,11 @@ class WorkbenchHTTPTests(unittest.TestCase):
     def setUpClass(cls):
         # Imports create application state, so use a private temporary directory.
         cls.temp = tempfile.TemporaryDirectory()
-        with patch.object(Path, 'home', return_value=Path(cls.temp.name)):
-            cls.backend = importlib.import_module('backend')
+        cls.addClassCleanup(cls.temp.cleanup)
+        fixture = isolated_app(Path(cls.temp.name))
+        fixture.__enter__()
+        cls.addClassCleanup(fixture.__exit__, None, None, None)
+        cls.backend = importlib.import_module('backend')
         cls.server = cls.backend.Server(('127.0.0.1', 0), cls.backend.Handler)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -26,7 +29,6 @@ class WorkbenchHTTPTests(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join()
-        cls.temp.cleanup()
 
     def request(self, method, path, body=None, headers=None):
         conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
@@ -39,6 +41,16 @@ class WorkbenchHTTPTests(unittest.TestCase):
 
     def authenticated_headers(self):
         return {'Cookie': 'pi_workbench=' + self.backend.TOKEN}
+
+    def test_app_state_paths_stay_in_temporary_home(self):
+        home = Path(self.temp.name)
+        state = home / '.local' / 'share' / 'pi-workbench'
+        self.assertEqual(self.backend.DATA, state)
+        self.assertEqual(self.backend.update_service.DATA, state)
+        self.assertEqual(self.backend.fan_control.DATA, state)
+        self.assertEqual(self.backend.extras_v2.BASE, state)
+        self.assertTrue(all(home in path.parents
+                            for path in self.backend.workbench_extra.ROOTS.values()))
 
     def test_login_and_protected_page(self):
         status, _, page = self.request('GET', '/')

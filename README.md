@@ -1,5 +1,9 @@
 # 树莓派个人工作台
 
+**接入 PiLens 管理对话**　[配套分支和使用说明](https://github.com/Liu123215/PiLens/blob/maintenance/pilens-device-bridge-20261229/LOCAL-GEMMA.md)。两个服务使用同一本机用户，工作台只监听 127.0.0.1 的 8092 端口。配对后即可在 PiLens 中查看设备、调速和排障。手动调速需先按下文安装风扇助手。
+
+本分支优先调用管理员已配置的 `/usr/local/libexec/pi-workbench-system` 处理更新和电源请求。仓库中的同名文件仅供审阅，下载不会授予权限。安装时应由管理员管理该文件并仅授权需要的固定操作。没有该文件时沿用原有调用方式。网页更新只比较 main，独立分支会阻止覆盖。运行 `python3 -m unittest discover -s tests` 可验证管理接口与更新保护。
+
 中文说明 · [English](README.en.md)
 
 **在一个浏览器页面里管理你的树莓派：查看状态、整理文件、控制兼容风扇，并连接独立的光影相机。**

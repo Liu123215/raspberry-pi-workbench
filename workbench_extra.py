@@ -153,7 +153,9 @@ def power(data, updates):
     if any(v.get('state') == 'running' for v in updates.values()):
         raise ValueError('更新正在进行，请稍后再试')
     check_camera()
-    p = subprocess.run(['systemctl', op], capture_output=True, text=True, timeout=10)
+    helper = Path('/usr/local/libexec/pi-workbench-system')
+    args = ['sudo', '-n', str(helper), op] if helper.is_file() else ['systemctl', op]
+    p = subprocess.run(args, capture_output=True, text=True, timeout=10)
     if p.returncode:
         raise ValueError((p.stderr or '电源操作失败，请检查系统权限')[:300])
     return {'ok': True}

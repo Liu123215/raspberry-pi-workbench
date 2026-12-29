@@ -32,4 +32,3 @@ else
   ln "$tmp_rule" "$rule"
 fi
 echo 'Installed restricted memory-cache helper.'
-

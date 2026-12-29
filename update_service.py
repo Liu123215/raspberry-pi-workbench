@@ -232,18 +232,26 @@ def _source_preflight():
         return '无法检查系统版本或 Debian 软件源；为避免误升级，请先检查系统及 APT 状态。'
 
 
+def _workbench_apt(argv):
+    helper = Path('/usr/local/libexec/pi-workbench-system')
+    if not helper.is_file():
+        return argv
+    op = 'refresh' if argv[-1]=='update' else 'preview' if '-s' in argv else 'upgrade'
+    return ['sudo', '-n', str(helper), op]
+
+
 def _system(action):
     apt = ['sudo', '-n', 'env', 'DEBIAN_FRONTEND=noninteractive', 'LC_ALL=C', 'apt-get',
            '-o', 'DPkg::Lock::Timeout=20']
     if action == 'check':
         _set('system', 'running', '正在刷新软件包列表，请稍候')
-        code, output = _run_system(apt + ['update'], 600)
+        code, output = _run_system(_workbench_apt(apt + ['update']), 600)
         if code:
             _set('system', 'error', '刷新软件包列表失败，系统软件没有更新', output)
             return
         warning = _source_preflight()
         _set('system', 'running', '正在检查可更新的软件包', output)
-        code, result = _run_system(apt + ['-s', 'upgrade'], 300)
+        code, result = _run_system(_workbench_apt(apt + ['-s', 'upgrade']), 300)
         if code:
             message = '检查可更新的软件包失败' + ('；' + warning if warning else '')
             log = (warning + '\n\n' + result[:MAX_LOG - len(warning) - 2]) if warning else result
@@ -258,7 +266,7 @@ def _system(action):
         _set('system', 'success', message, result)
     else:
         _set('system', 'running', '正在刷新软件包列表，随后安装更新')
-        code, output = _run_system(apt + ['update'], 600)
+        code, output = _run_system(_workbench_apt(apt + ['update']), 600)
         if code:
             _set('system', 'error', '刷新软件包列表失败；未开始安装更新', output)
             return
@@ -267,8 +275,8 @@ def _system(action):
             _set('system', 'error', warning, warning + '\n\n' + output[:MAX_LOG - len(warning) - 2])
             return
         _set('system', 'running', '正在安装系统更新，请勿关闭或断电', output)
-        code, output = _run_system(apt + ['-y', '-o', 'Dpkg::Options::=--force-confdef',
-                                   '-o', 'Dpkg::Options::=--force-confold', 'upgrade'], 3600)
+        code, output = _run_system(_workbench_apt(apt + ['-y', '-o', 'Dpkg::Options::=--force-confdef',
+                                   '-o', 'Dpkg::Options::=--force-confold', 'upgrade']), 3600)
         reboot = Path('/var/run/reboot-required').exists()
         if code:
             _set('system', 'error', '系统更新未完成，请查看日志并检查软件包状态', output)
@@ -333,19 +341,38 @@ def _changed(files):
     return changed
 
 
+def _protect_checkout():
+    """The web updater downloads main only. Preserve local work and other refs."""
+    if not (ROOT / '.git').exists():
+        return
+    git = shutil.which('git')
+    if not git:
+        raise RuntimeError('缺少 Git，无法核对工作台分支。')
+    args = [git, '-C', str(ROOT)]
+    code, branch = _run(args + ['symbolic-ref', '--short', 'HEAD'], 10)
+    if code or branch.strip() != 'main':
+        raise RuntimeError('当前工作台使用独立版本，已阻止 main 覆盖。请在当前分支中维护。')
+    code, status = _run(args + ['status', '--porcelain', '--', *FILES], 10)
+    if code or status.strip():
+        raise RuntimeError('工作台文件有本地修改或无法检查，已停止覆盖。')
+
+
 def _workbench(action):
+    if action != 'check':
+        _protect_checkout()
     _set('workbench', 'running', '正在检查 GitHub 上的工作台文件')
     files = _download()
     changed = _changed(files)
     if action == 'check':
         if changed:
-            _set('workbench', 'success', '发现 ' + str(len(changed)) + ' 个文件有更新', '\n'.join(changed))
+            _set('workbench', 'success', '与 GitHub main 有 ' + str(len(changed)) + ' 个文件不同', '\n'.join(changed))
         else:
             _set('workbench', 'success', '工作台已是最新版本', '')
         return
     if not changed:
         _set('workbench', 'success', '工作台已是最新版本', '')
         return
+    _protect_checkout()
     if not shutil.which('systemd-run') or not shutil.which('systemctl'):
         raise RuntimeError('缺少 systemd 命令，无法安全重启工作台')
     backup = DATA / 'updates' / (time.strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:6])
@@ -416,4 +443,3 @@ def start_update(target, action):
             _set(target, 'error', '无法启动更新任务')
             raise
         return copy.deepcopy(STATE)
-

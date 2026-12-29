@@ -1,0 +1,17 @@
+#!/usr/bin/python3 -I
+"""Fixed operations only, independent of user PATH, configuration and cwd."""
+import os
+import sys
+apt = ['/usr/bin/apt-get','-o','DPkg::Lock::Timeout=20']
+commands = {
+    'reboot':['/usr/bin/systemctl','reboot'],
+    'poweroff':['/usr/bin/systemctl','poweroff'],
+    'refresh':apt+['update'],
+    'preview':apt+['-s','upgrade'],
+    'upgrade':apt+['--no-remove','-y','-o','Dpkg::Options::=--force-confdef','-o','Dpkg::Options::=--force-confold','upgrade'],
+}
+if os.geteuid()!=0 or len(sys.argv)!=2 or sys.argv[1] not in commands:
+    sys.exit(2)
+args=commands[sys.argv[1]]
+os.chdir('/')
+os.execve(args[0],args,{'HOME':'/root','PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LC_ALL':'C','DEBIAN_FRONTEND':'noninteractive'})

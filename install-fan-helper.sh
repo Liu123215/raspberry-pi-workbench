@@ -71,4 +71,3 @@ else
     ln -- "$tmp_rule" "$sudoers_file" || { echo 'Could not install sudoers rule safely.' >&2; exit 1; }
 fi
 echo "Installed the restricted fan helper for $user_name."
-

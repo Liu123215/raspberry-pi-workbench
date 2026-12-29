@@ -1,8 +1,18 @@
 # 树莓派个人工作台
 
-**接入 PiLens 管理对话**　[配套分支和使用说明](https://github.com/Liu123215/PiLens/blob/maintenance/pilens-device-bridge-20261229/LOCAL-GEMMA.md)。两个服务使用同一本机用户，工作台只监听 127.0.0.1 的 8092 端口。配对后即可在 PiLens 中查看设备、调速和排障。手动调速需先按下文安装风扇助手。
+## 一键安装
 
-本分支优先调用管理员已配置的 `/usr/local/libexec/pi-workbench-system` 处理更新和电源请求。仓库中的同名文件仅供审阅，下载不会授予权限。安装时应由管理员管理该文件并仅授权需要的固定操作。没有该文件时沿用原有调用方式。网页更新只比较 main，独立分支会阻止覆盖。运行 `python3 -m unittest discover -s tests` 可验证管理接口与更新保护。
+推荐官方 Raspberry Pi OS 64 位桌面版 Trixie。需要 AI 对话、语音和视觉功能时，直接使用 [PiLens 完整安装](https://github.com/Liu123215/PiLens#一键安装完整工作台)，其中已包含本工作台。仅装工作台可在普通用户终端运行以下命令。
+
+```bash
+sudo apt-get update && sudo apt-get install -y git && cd "$HOME" && git clone --depth 1 --branch main https://github.com/Liu123215/raspberry-pi-workbench.git pi-workbench && bash "$HOME/pi-workbench/install.sh"
+```
+
+首次执行前请审阅三个助手及安装脚本。安装会为当前用户配置风扇、缓存清理、系统更新、重启和关机的限定免密 sudo 操作，创建登录自启服务和桌面入口。访问 http://127.0.0.1:8092/ ，访问码仅保存在本机。中断后运行 `cd ~/pi-workbench && bash install.sh`。自检用 `bash ~/pi-workbench/install.sh --check`。
+
+**接入 PiLens 管理对话**　[配套分支和使用说明](https://github.com/Liu123215/PiLens/blob/main/LOCAL-GEMMA.md)。两个服务使用同一本机用户，工作台只监听 127.0.0.1 的 8092 端口。配对后即可在 PiLens 中查看设备、调速和排障。手动调速需先按下文安装风扇助手。
+
+本分支优先调用管理员已配置的 `/usr/local/libexec/pi-workbench-system` 处理更新和电源请求。仓库中的同名文件仅供审阅，完整安装会调用 install-system-helper.sh 配置限定权限。安装时应由管理员管理该文件并仅授权需要的固定操作。没有该文件时沿用原有调用方式。网页更新只比较 main，独立分支会阻止覆盖。运行 `python3 -m unittest discover -s tests` 可验证管理接口与更新保护。
 
 中文说明 · [English](README.en.md)
 

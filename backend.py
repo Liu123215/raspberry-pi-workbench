@@ -9,6 +9,7 @@ from http.cookies import SimpleCookie
 import copy
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -500,6 +501,33 @@ def _v3_gemma_state():
         return 'unknown'
 
 
+def _v3_history_samples(history):
+    # Older/corrupted history files may have a different shape or contain
+    # non-numeric values. Only export finite numeric diagnostics; invalid
+    # metrics become chart gaps and rows without a timestamp are unusable.
+    raw = history.get('samples') if isinstance(history, dict) else None
+    if not isinstance(raw, list):
+        return []
+
+    def numeric(value):
+        if type(value) not in (int, float):
+            return None
+        try:
+            return value if math.isfinite(value) else None
+        except OverflowError:
+            return None
+
+    samples = []
+    for item in raw[-1440:]:
+        if not isinstance(item, dict):
+            continue
+        sample = {k: numeric(item.get(k))
+                  for k in ('time', 'temperature', 'memory_percent', 'disk_free_bytes')}
+        if sample['time'] is not None:
+            samples.append(sample)
+    return samples
+
+
 def v3_overview():
     import platform
     memory = _v3_memory()
@@ -528,12 +556,7 @@ def v3_overview():
             storage.update(inodes_total=fs.f_files, inodes_free=fs.f_favail)
     except OSError:
         storage = {}
-    history = extras_v2.get_history()
-    samples = []
-    for item in history.get('samples', [])[-1440:] if isinstance(history, dict) else []:
-        if not isinstance(item, dict):
-            continue
-        samples.append({k: item.get(k) for k in ('time', 'temperature', 'memory_percent', 'disk_free_bytes')})
+    samples = _v3_history_samples(extras_v2.get_history())
     return {'version': '3.0', 'timestamp': int(time.time()),
             'device': {'model': model, 'os': release.get('PRETTY_NAME'),
                        'architecture': platform.machine(), 'python': platform.python_version()},

@@ -8,7 +8,7 @@ Version 3.0 adds a read-only monitoring console and project launcher on top of 2
 
 - Total and per-core CPU usage measured from Linux CPU-time deltas, current CPU0 frequency, temperature and Raspberry Pi power/throttling flags.
 - RAM, swap, home-filesystem free space and free inodes. Unsupported metrics are unavailable, not fabricated.
-- One-, six- and 24-hour temperature and memory charts from existing real minute samples; missing data is not interpolated.
+- One-, six- and 24-hour temperature and memory charts from existing real minute samples; missing data is not interpolated. The 3.0 overview treats invalid history metrics as missing, skips rows without valid timestamps and ignores incompatible history formats without rewriting the stored records.
 - Fixed loopback listener status for PiLens, the local model API (8080, which may serve llama.cpp or Gemma), Ollama and CCD Camera, the PiLens Gemma user-service status, and a PiLens browser link.
 - Bilingual, responsive layout, section navigation and redacted JSON diagnostics export. The export excludes file contents, access tokens, user/host names and IP/MAC addresses; review before sharing.
 

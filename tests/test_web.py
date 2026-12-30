@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from isolated_app import isolated_app
 
 
@@ -118,6 +119,55 @@ class WorkbenchHTTPTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b'v3-dashboard', page)
         self.assertIn(b'Version 3.0', page)
+
+    def test_v3_overview_accepts_malformed_history_container(self):
+        history_file = self.backend.extras_v2.BASE / 'history.json'
+        self.addCleanup(history_file.unlink, missing_ok=True)
+        for history in ({'samples': None}, {'samples': 12}, {'samples': 'invalid'},
+                        {'samples': {}}, [], None):
+            with self.subTest(history=history):
+                history_file.write_text(json.dumps(history), encoding='utf-8')
+                with patch.object(self.backend, '_v3_port_state', return_value='unknown'), \
+                     patch.object(self.backend, '_v3_throttle', return_value=None), \
+                     patch.object(self.backend, '_v3_gemma_state', return_value='unknown'):
+                    status, _, body = self.request(
+                        'GET', '/api/v3/overview', headers=self.authenticated_headers())
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)['history'], [])
+                self.assertEqual(json.loads(history_file.read_text()), history)
+
+    def test_v3_overview_history_exports_only_finite_numeric_metrics(self):
+        history_file = self.backend.extras_v2.BASE / 'history.json'
+        self.addCleanup(history_file.unlink, missing_ok=True)
+        history_file.write_text(json.dumps({'samples': [
+            {'time': 100, 'temperature': 42.5, 'memory_percent': 25, 'disk_free_bytes': 1234},
+            {'time': 200, 'temperature': None, 'memory_percent': 30},
+            {'time': 300, 'temperature': {'text': 'synthetic-private-data'},
+             'memory_percent': float('nan'), 'disk_free_bytes': True},
+            {'time': 400, 'temperature': float('inf'), 'memory_percent': -float('inf'),
+             'disk_free_bytes': 10 ** 400},
+            {'time': 'synthetic-private-data', 'temperature': 45},
+            {'time': True, 'temperature': 45},
+            {'time': float('nan'), 'temperature': 45},
+            {'temperature': 45},
+            'bad sample',
+        ]}), encoding='utf-8')
+        original = history_file.read_bytes()
+        with patch.object(self.backend, '_v3_port_state', return_value='unknown'), \
+             patch.object(self.backend, '_v3_throttle', return_value=None), \
+             patch.object(self.backend, '_v3_gemma_state', return_value='unknown'):
+            status, _, body = self.request(
+                'GET', '/api/v3/overview', headers=self.authenticated_headers())
+        self.assertEqual(status, 200)
+        self.assertNotIn(b'synthetic-private-data', body)
+        report = json.loads(body, parse_constant=lambda token: self.fail('Non-finite JSON: ' + token))
+        self.assertEqual(report['history'], [
+            {'time': 100, 'temperature': 42.5, 'memory_percent': 25, 'disk_free_bytes': 1234},
+            {'time': 200, 'temperature': None, 'memory_percent': 30, 'disk_free_bytes': None},
+            {'time': 300, 'temperature': None, 'memory_percent': None, 'disk_free_bytes': None},
+            {'time': 400, 'temperature': None, 'memory_percent': None, 'disk_free_bytes': None},
+        ])
+        self.assertEqual(history_file.read_bytes(), original)
 
     def test_v3_cpu_delta_excludes_guest_ticks(self):
         before = self.backend._v3_cpu_snapshot('cpu 1 2 3 40 4 1 1 1 99 99')

@@ -120,6 +120,45 @@ class WorkbenchHTTPTests(unittest.TestCase):
         self.assertIn(b'v3-dashboard', page)
         self.assertIn(b'Version 3.0', page)
 
+    def test_v2_history_normalizes_incompatible_containers_without_writing(self):
+        history_file = self.backend.extras_v2.BASE / 'history.json'
+        self.addCleanup(history_file.unlink, missing_ok=True)
+        self.assertEqual(self.request('GET', '/api/v2/history')[0], 401)
+        for history in (None, [], {'samples': None, 'alerts': 'invalid'},
+                        {'samples': 12}, {'samples': 'invalid'}, {'samples': {}}):
+            with self.subTest(history=history):
+                history_file.write_text(json.dumps(history), encoding='utf-8')
+                original = history_file.read_bytes()
+                status, _, body = self.request(
+                    'GET', '/api/v2/history', headers=self.authenticated_headers())
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body), {'samples': [], 'alerts': []})
+                self.assertEqual(history_file.read_bytes(), original)
+
+    def test_v2_history_returns_valid_json_and_keeps_usable_samples(self):
+        history_file = self.backend.extras_v2.BASE / 'history.json'
+        self.addCleanup(history_file.unlink, missing_ok=True)
+        valid = {'time': 100, 'temperature': 42.5, 'memory_percent': 25,
+                 'disk_free_bytes': 1234, 'camera': 'active', 'online': True}
+        history_file.write_text(json.dumps({'samples': [
+            valid,
+            {'time': 200, 'temperature': float('inf'), 'memory_percent': float('nan'),
+             'disk_free_bytes': 10 ** 400, 'camera': {'private': 'invalid'},
+             'online': 'invalid'},
+            None, {}, {'time': True}, {'time': 'invalid'},
+        ], 'alerts': ['low_disk', None, True, {'invalid': 'value'}]}), encoding='utf-8')
+        original = history_file.read_bytes()
+        status, _, body = self.request(
+            'GET', '/api/v2/history', headers=self.authenticated_headers())
+        self.assertEqual(status, 200)
+        history = json.loads(body, parse_constant=lambda x: self.fail('Non-finite JSON: ' + x))
+        self.assertEqual(history, {'samples': [
+            valid,
+            {'time': 200, 'temperature': None, 'memory_percent': None,
+             'disk_free_bytes': None, 'camera': None, 'online': None}],
+            'alerts': ['low_disk']})
+        self.assertEqual(history_file.read_bytes(), original)
+
     def test_v3_overview_accepts_malformed_history_container(self):
         history_file = self.backend.extras_v2.BASE / 'history.json'
         self.addCleanup(history_file.unlink, missing_ok=True)

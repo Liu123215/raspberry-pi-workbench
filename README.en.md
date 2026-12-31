@@ -185,7 +185,7 @@ Scheduled backups run only while the workbench is running and the destination re
 
 ### Network, tasks, and alerts
 
-The traffic chart measures interface traffic; it is not an internet speed test. The on-demand speed test downloads approximately 2 MB from a third-party endpoint and depends on internet access. The connectivity test measures a TCP connection to `1.1.1.1:53`; a failure can be caused by local or upstream blocking. Status history is sampled while the service runs. The network-disconnected indicator is based on the presence of an IP address and does not prove internet connectivity.
+The traffic chart measures interface traffic; it is not an internet speed test. The on-demand speed test downloads approximately 2 MB from a third-party endpoint and depends on internet access. The connectivity test measures a TCP connection to `1.1.1.1:53`; a failure can be caused by local or upstream blocking. Status history is sampled while the service runs. The history reader ignores incompatible containers and invalid timestamps, treating unavailable or invalid readings as missing without rewriting the file. The next successful sample retains usable rows and restores a valid history format. Invalid temperature, memory or disk readings do not block other measurements or trigger the corresponding threshold alerts. The network-disconnected indicator is based on the presence of an IP address and does not prove internet connectivity.
 
 Website checks and scheduled photos are disabled by default. Website checks report availability, not a change in page content. Scheduled photos require the separate camera service. Stopping the workbench also stops its scheduled tasks.
 

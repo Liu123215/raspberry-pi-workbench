@@ -1,4 +1,4 @@
-import json, os, shutil, socket, subprocess, threading, time
+import json, math, os, shutil, socket, subprocess, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import urlopen
@@ -20,25 +20,74 @@ def _write(name, value):
     os.chmod(tmp, 0o600)
     tmp.replace(BASE / name)
 
+def _history_number(value):
+    # JSON booleans are not numeric readings; non-finite values (and integers
+    # too large to represent as finite numbers) cannot be sent to the browser.
+    if type(value) not in (int, float):
+        return None
+    try:
+        return value if math.isfinite(value) else None
+    except OverflowError:
+        return None
+
+def _history_camera(value):
+    return value if isinstance(value, str) and value in (
+        'active', 'inactive', 'failed', 'activating', 'deactivating', 'unknown') else None
+
 def get_history():
     with LOCK:
-        return _read('history.json', {'samples': [], 'alerts': []})
+        raw = _read('history.json', {})
+        if not isinstance(raw, dict):
+            raw = {}
+        samples = []
+        rows = raw.get('samples')
+        if isinstance(rows, list):
+            for row in rows[-1440:]:
+                if not isinstance(row, dict):
+                    continue
+                sample = {key: _history_number(row.get(key)) for key in (
+                    'time', 'temperature', 'memory_percent', 'disk_free_bytes')}
+                if sample['time'] is None:
+                    continue
+                sample['camera'] = _history_camera(row.get('camera'))
+                online = row.get('online')
+                sample['online'] = online if isinstance(online, bool) else None
+                samples.append(sample)
+        alerts = raw.get('alerts')
+        alerts = [alert for alert in alerts if isinstance(alert, str) and alert in (
+            'high_temperature', 'low_disk', 'camera_failed', 'network_disconnected'
+        )] if isinstance(alerts, list) else []
+        return {'samples': samples, 'alerts': alerts}
 
 def _sample(status):
     s = status(); now = time.time()
-    memory = s.get('memory', {}); disk = s.get('disk', {})
-    total = memory.get('total_bytes'); available = memory.get('available_bytes')
-    item = {'time': now, 'temperature': s.get('cpu_temp_c'),
-            'memory_percent': round(100 * (total - available) / total, 1) if total and available is not None else None,
-            'disk_free_bytes': disk.get('free_bytes'), 'camera': s.get('camera_service'),
-            'online': bool(s.get('ip_addresses'))}
+    memory = s.get('memory'); disk = s.get('disk')
+    if not isinstance(memory, dict):
+        memory = {}
+    if not isinstance(disk, dict):
+        disk = {}
+    total = _history_number(memory.get('total_bytes'))
+    available = _history_number(memory.get('available_bytes'))
+    memory_percent = None
+    if total is not None and total > 0 and available is not None and 0 <= available <= total:
+        memory_percent = round((total - available) / total * 100, 1)
+    disk_total = _history_number(disk.get('total_bytes'))
+    disk_free = _history_number(disk.get('free_bytes'))
+    if disk_free is not None and (disk_free < 0 or (
+            disk_total is not None and disk_total >= 0 and disk_free > disk_total)):
+        disk_free = None
+    addresses = s.get('ip_addresses')
+    item = {'time': now, 'temperature': _history_number(s.get('cpu_temp_c')),
+            'memory_percent': memory_percent, 'disk_free_bytes': disk_free,
+            'camera': _history_camera(s.get('camera_service')),
+            'online': bool(addresses) if isinstance(addresses, list) else None}
     alerts = []
     if item['temperature'] is not None and item['temperature'] >= 80: alerts.append('high_temperature')
-    if disk.get('total_bytes') and item['disk_free_bytes'] is not None and item['disk_free_bytes'] / disk['total_bytes'] < .1: alerts.append('low_disk')
+    if disk_total is not None and disk_total > 0 and disk_free is not None and disk_free / disk_total < .1: alerts.append('low_disk')
     if item['camera'] == 'failed': alerts.append('camera_failed')
-    if not item['online']: alerts.append('network_disconnected')
+    if item['online'] is False: alerts.append('network_disconnected')
     with LOCK:
-        h = get_history(); h['samples'] = (h.get('samples', []) + [item])[-1440:]; h['alerts'] = alerts
+        h = get_history(); h['samples'] = (h['samples'] + [item])[-1440:]; h['alerts'] = alerts
         _write('history.json', h)
 
 def get_shortcuts():

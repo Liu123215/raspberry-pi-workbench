@@ -3,6 +3,8 @@
 import http.client
 import importlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import threading
@@ -207,6 +209,54 @@ class WorkbenchHTTPTests(unittest.TestCase):
             {'time': 400, 'temperature': None, 'memory_percent': None, 'disk_free_bytes': None},
         ])
         self.assertEqual(history_file.read_bytes(), original)
+
+    def test_status_distinguishes_missing_address_from_probe_failure(self):
+        history_file = self.backend.extras_v2.BASE / 'history.json'
+        self.addCleanup(history_file.unlink, missing_ok=True)
+        cases = [(subprocess.CompletedProcess([], 0, '', ''), [], False),
+                 (subprocess.CompletedProcess([], 0, '192.0.2.10\n', ''), ['192.0.2.10'], True),
+                 (subprocess.CompletedProcess([], 1, '', ''), None, None),
+                 (OSError('probe unavailable'), None, None),
+                 (subprocess.TimeoutExpired(['hostname', '-I'], 2), None, None)]
+        for probe, addresses, online in cases:
+            with self.subTest(probe=probe):
+                history_file.unlink(missing_ok=True)
+                def run(args, **kwargs):
+                    if args == ['hostname', '-I']:
+                        if isinstance(probe, Exception):
+                            raise probe
+                        return probe
+                    return subprocess.CompletedProcess(args, 0, 'active\n', '')
+                with patch.object(self.backend.subprocess, 'run', side_effect=run):
+                    status, _, body = self.request(
+                        'GET', '/api/status', headers=self.authenticated_headers())
+                self.assertEqual(status, 200)
+                observation = json.loads(body)
+                self.assertEqual(observation['ip_addresses'], addresses)
+                self.backend.extras_v2._sample(lambda: observation)
+                status, _, body = self.request('GET', '/api/v2/history',
+                                                headers=self.authenticated_headers())
+                self.assertEqual(status, 200)
+                h = json.loads(body)
+                self.assertEqual(h['samples'][-1]['online'], online)
+                self.assertEqual('network_disconnected' in h['alerts'], online is False)
+
+    def test_embedded_history_fallback_preserves_unknown_network_state(self):
+        history_file = self.backend.extras_v2.BASE / 'history.json'
+        self.addCleanup(history_file.unlink, missing_ok=True)
+        history_file.unlink(missing_ok=True)
+        absent = ModuleNotFoundError(name='extras_v2')
+        with patch.dict(sys.modules), patch.object(self.backend.importlib, 'import_module', side_effect=absent):
+            fallback = self.backend._load_release_module('extras_v2')
+        fallback.BASE = history_file.parent
+        fallback._sample(lambda: {'ip_addresses': None})
+        history = fallback.get_history()
+        self.assertIsNone(history['samples'][-1]['online'])
+        self.assertNotIn('network_disconnected', history['alerts'])
+        fallback._sample(lambda: {'ip_addresses': []})
+        history = fallback.get_history()
+        self.assertFalse(history['samples'][-1]['online'])
+        self.assertIn('network_disconnected', history['alerts'])
 
     def test_v3_cpu_delta_excludes_guest_ticks(self):
         before = self.backend._v3_cpu_snapshot('cpu 1 2 3 40 4 1 1 1 99 99')
